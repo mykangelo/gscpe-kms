@@ -2,7 +2,7 @@ import AdminPanel from "@/components/AdminPanel";
 import { adminEnabled, isAdmin } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Staff | GRADKnow" };
+export const metadata = { title: "Staff" };
 
 export default async function Page() {
   return (

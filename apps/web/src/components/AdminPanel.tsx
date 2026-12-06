@@ -2,13 +2,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIES, type Doc, type Enrollment, type Group, type Program, type Site } from "@/lib/types";
+import { assistantLabel, splitName } from "@/lib/names";
 
 type Stats = { documents: number; chunks: number; ai: boolean; questions: { t: number; q: string; hit: boolean }[] };
-const TABS = ["Dashboard", "Documents", "Site content", "Questions"] as const;
+const TABS = ["Dashboard", "Documents", "Branding", "Site content", "Questions"] as const;
 
 export default function AdminPanel({ enabled, authed }: { enabled: boolean; authed: boolean }) {
   const router = useRouter();
   const [ok, setOk] = useState(authed);
+  const [showPw, setShowPw] = useState(false);
   const [tab, setTab] = useState<(typeof TABS)[number]>("Dashboard");
   const [msg, setMsg] = useState<{ t: string; err?: boolean } | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -63,7 +65,18 @@ export default function AdminPanel({ enabled, authed }: { enabled: boolean; auth
   if (!enabled) return <p className="note">Staff access is off. Set <code>ADMIN_PASSWORD</code> in <code>apps/web/.env.local</code> and restart. (Prototype auth; Supabase Auth roles are on the roadmap.)</p>;
   if (!ok) return (
     <form className="adm gate" onSubmit={login}>
-      <label>Staff password<input name="password" type="password" autoComplete="current-password" required /></label>
+      <label>Staff password
+        <span className="pw">
+          <input name="password" type={showPw ? "text" : "password"} autoComplete="current-password" required />
+          <button type="button" className="eye" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? "Hide password" : "Show password"} aria-pressed={showPw} title={showPw ? "Hide password" : "Show password"}>
+            {showPw ? (
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22" /></svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+            )}
+          </button>
+        </span>
+      </label>
       <button className="btn b1">Sign in</button>
       {msg && <p className="er">{msg.t}</p>}
     </form>
@@ -104,6 +117,10 @@ export default function AdminPanel({ enabled, authed }: { enabled: boolean; auth
         </>
       )}
 
+      {tab === "Branding" && site && (
+        <BrandingForm site={site} onChange={setSite} onError={(t) => setMsg({ t, err: true })} onSave={() => saveContent("site", cleanSite(site))} />
+      )}
+
       {tab === "Site content" && site && enr && (
         <>
           <SiteForm site={site} onChange={setSite} onSave={() => saveContent("site", cleanSite(site))} />
@@ -128,7 +145,15 @@ const upd = <T,>(a: T[], i: number, patch: Partial<T>) => a.map((x, n) => (n ===
 const slugId = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "program";
 
 function cleanSite(s: Site): Site {
+  const b = s.branding, t = (v: string) => v.trim();
   return {
+    branding: {
+      systemName: t(b.systemName) || "System", assistantName: t(b.assistantName), tagline: t(b.tagline), organization: t(b.organization),
+      unitName: t(b.unitName), copyright: t(b.copyright), schoolYear: t(b.schoolYear), assistantLogo: b.assistantLogo,
+      logos: b.logos.filter((l) => l.src), programsIntro: t(b.programsIntro), askChips: clean(b.askChips),
+      heroPrograms: b.heroPrograms.map((p) => ({ pre: t(p.pre), main: t(p.main), short: t(p.short) })).filter((p) => p.pre || p.main || p.short),
+    },
+    footer: { servicesTitle: t(s.footer.servicesTitle) || "ONLINE SERVICES", services: s.footer.services.map((x) => ({ label: t(x.label), url: t(x.url) })).filter((x) => x.label && x.url) },
     contacts: { chair: s.contacts.chair.trim(), emails: clean(s.contacts.emails), phone: s.contacts.phone.trim(), facebook: s.contacts.facebook.trim() },
     programs: s.programs.map((p) => ({
       ...p, id: p.id || slugId(p.short || p.name), name: p.name.trim(), short: p.short.trim(), intro: p.intro.trim(),
@@ -239,6 +264,113 @@ function EnrollmentForm({ enr, onChange, onSave }: { enr: Enrollment; onChange: 
       ))}
       <button type="button" className="btn b2" onClick={() => onChange({ ...enr, sections: [...enr.sections, { title: "", items: [], note: "" }] })}>+ Add section</button>
       <button type="button" className="btn b1" onClick={onSave}>Save enrollment guide</button>
+    </div>
+  );
+}
+
+/* ---------- Branding: name, logos, footer (the system is not tied to one school) ---------- */
+async function uploadLogo(file: File): Promise<string> {
+  const fd = new FormData(); fd.append("file", file);
+  const r = await fetch("/api/admin/media", { method: "POST", body: fd });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || "Upload failed.");
+  return j.url as string;
+}
+
+function LogoPicker({ src, label, onPick, onClear, onError }: { src: string; label: string; onPick: (url: string) => void; onClear: () => void; onError: (t: string) => void }) {
+  return (
+    <div className="row" style={{ alignItems: "center", gridTemplateColumns: "72px 1fr" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {src ? <img src={src} alt="" width={64} height={64} style={{ borderRadius: "50%", objectFit: "cover", width: 64, height: 64, border: "1px solid var(--line)" }} /> : <span className="note" style={{ padding: "18px 6px", textAlign: "center" }}>None</span>}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <label className="btn b2" style={{ cursor: "pointer", display: "inline-block" }}>{src ? "Change " : "Upload "}{label}
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden onChange={async (e) => {
+            const f = e.target.files?.[0]; e.target.value = "";
+            if (f) { try { onPick(await uploadLogo(f)); } catch (x) { onError((x as Error).message); } }
+          }} />
+        </label>
+        {!!src && <button type="button" className="btn b2" onClick={onClear}>Remove</button>}
+      </div>
+    </div>
+  );
+}
+
+function BrandingForm({ site, onChange, onSave, onError }: { site: Site; onChange: (s: Site) => void; onSave: () => void; onError: (t: string) => void }) {
+  const b = site.branding, f = site.footer;
+  const setB = (patch: Partial<Site["branding"]>) => onChange({ ...site, branding: { ...b, ...patch } });
+  const setF = (patch: Partial<Site["footer"]>) => onChange({ ...site, footer: { ...f, ...patch } });
+  const [n1, n2] = splitName(b.systemName.trim() || "System");
+  return (
+    <div className="c adm">
+      <h3>System name</h3>
+      <div className="row">
+        <label>System name (e.g. IskoKnow)<input value={b.systemName} maxLength={40} onChange={(e) => setB({ systemName: e.target.value })} /></label>
+        <label>Assistant name (leave blank to use the first part of the name)<input value={b.assistantName} maxLength={30} placeholder={splitName(b.systemName)[0]} onChange={(e) => setB({ assistantName: e.target.value })} /></label>
+      </div>
+      <p className="note" style={{ margin: 0 }}>
+        Shown as <b style={{ color: "var(--txt)" }}>{n1}</b><b style={{ color: "var(--gold)" }}>{n2}</b>. The chat button and page become <b style={{ color: "var(--txt)" }}>“Ask {assistantLabel({ ...b, systemName: b.systemName.trim() || "System" })}”</b>.
+        A capital letter in the middle of the name (IskoKnow) gives the two-colour look.
+      </p>
+      <div className="row">
+        <label>Tagline (under the name on the home page)<input value={b.tagline} onChange={(e) => setB({ tagline: e.target.value })} /></label>
+        <label>Organization (above the logos)<input value={b.organization} onChange={(e) => setB({ organization: e.target.value })} /></label>
+        <label>Office / program short name (e.g. GSCpE)<input value={b.unitName} onChange={(e) => setB({ unitName: e.target.value })} /></label>
+        <label>School year (blank hides it)<input value={b.schoolYear} placeholder="SY 2026 – 2027" onChange={(e) => setB({ schoolYear: e.target.value })} /></label>
+      </div>
+
+      <h3>Logos</h3>
+      <p className="note" style={{ margin: 0 }}>Home page logos (PNG, JPG, WEBP, GIF or SVG, up to 2 MB, square works best). Remove them all to show no logo.</p>
+      {b.logos.map((l, i) => (
+        <div key={i} className="adm" style={{ borderLeft: "2px solid var(--line)", paddingLeft: 14 }}>
+          <LogoPicker src={l.src} label="logo" onError={onError} onPick={(url) => setB({ logos: upd(b.logos, i, { src: url }) })} onClear={() => setB({ logos: b.logos.filter((_, n) => n !== i) })} />
+          <label>Description (for screen readers)<input value={l.alt} onChange={(e) => setB({ logos: upd(b.logos, i, { alt: e.target.value }) })} /></label>
+          <Bar i={i} n={b.logos.length} onMove={(d) => setB({ logos: move(b.logos, i, d) })} onRemove={() => setB({ logos: b.logos.filter((_, n) => n !== i) })} />
+        </div>
+      ))}
+      {b.logos.length < 6 && (
+        <label className="btn b2" style={{ cursor: "pointer", display: "inline-block", justifySelf: "start" }}>+ Add logo
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden onChange={async (e) => {
+            const file = e.target.files?.[0]; e.target.value = "";
+            if (file) { try { const url = await uploadLogo(file); setB({ logos: [...b.logos, { src: url, alt: "Logo" }] }); } catch (x) { onError((x as Error).message); } }
+          }} />
+        </label>
+      )}
+
+      <h3>Assistant chat</h3>
+      <LogoPicker src={b.assistantLogo} label="assistant logo" onError={onError} onPick={(url) => setB({ assistantLogo: url })} onClear={() => setB({ assistantLogo: "" })} />
+      <label>Suggestion buttons (one per line)
+        <textarea value={b.askChips.join("\n")} onChange={(e) => setB({ askChips: lines(e.target.value) })} style={{ minHeight: 110 }} />
+      </label>
+
+      <h3>Home page programs</h3>
+      {b.heroPrograms.map((p, i) => (
+        <div key={i} className="adm" style={{ borderLeft: "2px solid var(--line)", paddingLeft: 14 }}>
+          <div className="row">
+            <label>Small text (e.g. Master of Science in)<input value={p.pre} onChange={(e) => setB({ heroPrograms: upd(b.heroPrograms, i, { pre: e.target.value }) })} /></label>
+            <label>Big text (e.g. Computer Engineering)<input value={p.main} onChange={(e) => setB({ heroPrograms: upd(b.heroPrograms, i, { main: e.target.value }) })} /></label>
+            <label>Abbreviation (e.g. (MS CpE))<input value={p.short} onChange={(e) => setB({ heroPrograms: upd(b.heroPrograms, i, { short: e.target.value }) })} /></label>
+          </div>
+          <Bar i={i} n={b.heroPrograms.length} onMove={(d) => setB({ heroPrograms: move(b.heroPrograms, i, d) })} onRemove={() => setB({ heroPrograms: b.heroPrograms.filter((_, n) => n !== i) })} />
+        </div>
+      ))}
+      {b.heroPrograms.length < 4 && <button type="button" className="btn b2" style={{ justifySelf: "start" }} onClick={() => setB({ heroPrograms: [...b.heroPrograms, { pre: "", main: "", short: "" }] })}>+ Add program</button>}
+      <label>Sentence under the “Programs” heading<input value={b.programsIntro} onChange={(e) => setB({ programsIntro: e.target.value })} /></label>
+
+      <h3>Footer</h3>
+      <label>Copyright line<input value={b.copyright} onChange={(e) => setB({ copyright: e.target.value })} /></label>
+      <label>Links column title<input value={f.servicesTitle} onChange={(e) => setF({ servicesTitle: e.target.value })} /></label>
+      {f.services.map((sv, i) => (
+        <div key={i} className="adm" style={{ borderLeft: "2px solid var(--line)", paddingLeft: 14 }}>
+          <div className="row">
+            <label>Link text<input value={sv.label} onChange={(e) => setF({ services: upd(f.services, i, { label: e.target.value }) })} /></label>
+            <label>Link address (https://…)<input value={sv.url} onChange={(e) => setF({ services: upd(f.services, i, { url: e.target.value }) })} /></label>
+          </div>
+          <Bar i={i} n={f.services.length} onMove={(d) => setF({ services: move(f.services, i, d) })} onRemove={() => setF({ services: f.services.filter((_, n) => n !== i) })} />
+        </div>
+      ))}
+      <button type="button" className="btn b2" style={{ justifySelf: "start" }} onClick={() => setF({ services: [...f.services, { label: "", url: "" }] })}>+ Add link</button>
+
+      <button type="button" className="btn b1" onClick={onSave}>Save branding</button>
     </div>
   );
 }

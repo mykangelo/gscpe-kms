@@ -4,23 +4,32 @@ import "./globals.css";
 import "./gradknow.css";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
+import HideOnAdmin from "@/components/HideOnAdmin";
+import { assistantLabel, getSite, splitName } from "@/lib/repo";
 
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"], weight: ["400", "500", "600"] });
 const montserrat = Montserrat({ variable: "--font-montserrat", subsets: ["latin"], weight: ["600", "700", "800"] });
 
-export const metadata: Metadata = {
-  title: "GRADKnow: AI-Based GSCpE Knowledge Management System",
-  description:
-    "Admission, enrollment, policies, forms and program information for the PUP Graduate School Computer Engineering program, with an AI assistant that answers from official content.",
-};
+// Branding is edited in the admin page, so every page is rendered per request.
+export const dynamic = "force-dynamic";
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export async function generateMetadata(): Promise<Metadata> {
+  const { branding: b } = await getSite();
+  return {
+    title: { default: b.tagline ? `${b.systemName}: ${b.tagline}` : b.systemName, template: `%s | ${b.systemName}` },
+    description: b.tagline || b.systemName,
+  };
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const { branding: b } = await getSite();
+  const [name, accent] = splitName(b.systemName);
   return (
     <html lang="en" className={`${manrope.variable} ${montserrat.variable}`}>
       <body>
-        <Nav />
+        <Nav name={name} accent={accent} ask={assistantLabel(b)} />
         <main>{children}</main>
-        <Footer />
+        <HideOnAdmin><Footer /></HideOnAdmin>
       </body>
     </html>
   );

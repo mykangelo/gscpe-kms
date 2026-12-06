@@ -2,11 +2,11 @@ import Link from "next/link";
 import { listDocs, readable } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Policies & Guidelines | GRADKnow" };
+export const metadata = { title: "Policies & Guidelines" };
 
 const linkify = (t: string) => t.split(/(https?:\/\/[^\s)]+[^\s).,;])/).map((p, i) => /^https?:\/\//.test(p) ? <a key={i} href={p} target="_blank" rel="noopener">{p}</a> : p);
 
-/** The kms "Policies & Guidelines" accordion, fed by official GRADKnow documents. */
+/** The kms "Policies & Guidelines" accordion, fed by the official documents in the repository. */
 export default async function Page() {
   const docs = (await listDocs()).filter((d) => d.category === "policy" || d.category === "guideline");
   return (

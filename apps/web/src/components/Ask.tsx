@@ -3,9 +3,9 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 
 type Msg = { id: number; text: string; user?: boolean; sources?: string[] };
-const CHIPS = ["Admission requirements", "MS CpE curriculum", "PhD CpE", "Tuition", "Enrollment steps", "Contact"];
+type Props = { systemName: string; assistant: string; logo: string; unit: string; chips: string[] };
 
-export default function Ask() {
+export default function Ask({ systemName, assistant, logo, unit, chips }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,7 @@ export default function Ask() {
       const j = await r.json();
       reply = { id: id + 1, text: j.answer, sources: j.sources };
     } catch {
-      reply = { id: id + 1, text: "I can’t reach the GRADKnow server right now. Please try again in a moment or contact the Program Chair." };
+      reply = { id: id + 1, text: `I can’t reach the ${systemName} server right now. Please try again in a moment or contact the Program Chair.` };
     }
     setMsgs((m) => m.map((x) => (x.id === id + 1 ? reply : x)));
     setBusy(false);
@@ -41,10 +41,10 @@ export default function Ask() {
         <div id="log">
           {!msgs.length && (
             <div className="empty">
-              <Image src="/logos/gscpe-seal.png" alt="" width={72} height={72} />
+              {logo && <Image src={logo} alt="" width={72} height={72} unoptimized />}
               <h2>How can I help you today?</h2>
               <p>Ask about programs, admission, enrollment, fees and documents.</p>
-              <div className="chips">{CHIPS.map((c) => <button key={c} onClick={() => ask(c)}>{c}</button>)}</div>
+              <div className="chips">{chips.map((c) => <button key={c} onClick={() => ask(c)}>{c}</button>)}</div>
             </div>
           )}
           {msgs.map((m) => (
@@ -56,10 +56,10 @@ export default function Ask() {
           <div ref={end} />
         </div>
         <form className="gf" onSubmit={(e: FormEvent) => { e.preventDefault(); ask(q); }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Message GRADKnow" aria-label="Your question" autoComplete="off" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Message ${assistant}`} aria-label="Your question" autoComplete="off" />
           <button aria-label="Send" disabled={busy}>↑</button>
         </form>
-        <p className="gn">GRADKnow answers from official GSCpE content. Confirm important details with the Program Chair.</p>
+        <p className="gn">{assistant} answers from official {unit || systemName} content. Confirm important details with the Program Chair.</p>
       </div>
     </section>
   );

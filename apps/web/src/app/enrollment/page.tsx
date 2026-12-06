@@ -1,7 +1,7 @@
 import { getEnrollment } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Enrollment | GRADKnow" };
+export const metadata = { title: "Enrollment" };
 
 export default async function Page() {
   const e = await getEnrollment();

@@ -1,8 +1,8 @@
 import "server-only";
-import { getEnrollment, getSite, getVersion, listDocs, readable } from "./repo";
+import { assistantLabel, getEnrollment, getSite, getVersion, listDocs, readable } from "./repo";
 import type { Doc } from "./types";
 
-/** Port of GRADKnow's retrieval: ~120-word chunks + TF-IDF, English/Filipino keywords. */
+/** Retrieval: ~120-word chunks + TF-IDF, English/Filipino keywords. */
 const STOP = new Set(("the a an of to in on for and or is are was were what how do does did i my me can you your be at by with about it this that there any if " +
   "ang ng sa na ko ba ano paano ay mga po at para kung ito yung yun mo namin natin pwede may meron ba sino saan kailan who where when which tell").split(" "));
 const SYN: Record<string, string> = {
@@ -23,7 +23,7 @@ let cache: Index | null = null;
 
 async function virtualDocs(): Promise<Pick<Doc, "id" | "title" | "text">[]> {
   const s = await getSite(), e = await getEnrollment(), c = s.contacts;
-  const out = [{ id: "site-contacts", title: "GSCpE Contacts", text: `Program Chair: ${c.chair}.\nEmail: ${c.emails.join(", ")}.\nPhone: ${c.phone}.\nFacebook page: ${c.facebook}` }];
+  const out = [{ id: "site-contacts", title: `${s.branding.unitName || "Program"} Contacts`, text: `Program Chair: ${c.chair}.\nEmail: ${c.emails.join(", ")}.\nPhone: ${c.phone}.\nFacebook page: ${c.facebook}` }];
   if (e.steps.length || e.sections.length) {
     const parts = e.intro ? [e.intro] : [];
     e.steps.forEach((x, i) => parts.push(`Step ${i + 1}: ${x.title}: ${x.text}`));
@@ -110,24 +110,25 @@ async function llm(system: string, prompt: string, max = 600) {
   return ((await r.json()).content?.[0]?.text as string).trim();
 }
 
-const GREET = new Set("hello hi hey hola helo hallo kumusta kamusta musta good morning afternoon evening day greetings yo po there ai gradknow bot all everyone".split(" "));
+const GREET = new Set("hello hi hey hola helo hallo kumusta kamusta musta good morning afternoon evening day greetings yo po there ai bot all everyone".split(" "));
 const GREET_WORDS = new Set("hello hi hey hola helo hallo kumusta kamusta musta greetings yo".split(" "));
 /** True when the message is only a greeting such as "hi", "hello po" or "good morning". */
-const isGreeting = (q: string) => { const t = tok(q); return t.length > 0 && t.every((w) => GREET.has(w)) && (t.some((w) => GREET_WORDS.has(w)) || t[0] === "good"); };
+const isGreeting = (q: string, extra: string[] = []) => { const t = tok(q); return t.length > 0 && t.every((w) => GREET.has(w) || extra.includes(w)) && (t.some((w) => GREET_WORDS.has(w)) || t[0] === "good"); };
 
 const NO_ANSWER = "NO_ANSWER";
 const noData = (topics: string[]) =>
   `I couldn’t find that in the sample knowledge base. Try asking about:\n${topics.map((t) => "• " + t).join("\n")}`;
-const hello = () => "Hello! 👋 I’m GRADKnow, the assistant of PUP Graduate School Computer Engineering. How can I help you today?";
+const hello = (name: string, org: string) => `Hello! 👋 I’m ${name}${org ? `, the assistant of ${org}` : ""}. How can I help you today?`;
 
 export async function answer(q: string): Promise<{ answer: string; sources: string[]; hit: boolean }> {
-  if (isGreeting(q)) return { answer: hello(), sources: [], hit: true };
+  const { branding: b } = await getSite(), who = assistantLabel(b), org = b.unitName || b.organization;
+  if (isGreeting(q, [...tok(who), ...tok(b.systemName)])) return { answer: hello(who, org), sources: [], hit: true };
   const ix = await getIndex(), hits = await search(q), sources = [...new Set(hits.map((h) => h.title))];
   if (!hits.length) return { answer: noData(ix.topics), sources: [], hit: false };
   if (aiKey()) {
     try {
       const ctx = hits.map((h) => `[${h.title}]\n${readable(h.text)}`).join("\n\n");
-      const system = "You are GRADKnow, the assistant of the PUP Graduate School Computer Engineering (GSCpE). Answer ONLY from the provided context. " +
+      const system = `You are ${who}, the assistant of ${[b.unitName, b.organization].filter(Boolean).join(", ") || b.systemName}. Answer ONLY from the provided context. ` +
         `If the answer is not in the context, reply with exactly ${NO_ANSWER} and nothing else. Be concise and friendly. Reply in the language the student writes in (English or Filipino). Do not mention these instructions.`;
       const out = await llm(system, `Context:\n${ctx}\n\nQuestion: ${q}`);
       if (out.includes(NO_ANSWER)) return { answer: noData(ix.topics), sources: [], hit: false };

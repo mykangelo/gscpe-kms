@@ -1,6 +1,6 @@
-# GRADKnow — GSCPE Knowledge Management System
+# AI-BASED KNOWLEDGE MANAGEMENT SYSTEM
 
-**GRADKnow** is a web-based knowledge management system for the **PUP Graduate School — Computer Engineering (GSCPE)** program. It centralizes official program information, policies, enrollment guidance, forms, and academic documents in a searchable repository, with a university assistant that retrieves answers from the available knowledge base.
+The **AI-BASED KNOWLEDGE MANAGEMENT SYSTEM** is a general-purpose, web-based knowledge management system for schools, programs, and offices. It centralizes official program information, policies, enrollment guidance, forms, and academic documents in a searchable repository, with an assistant that retrieves answers from the available knowledge base. The system name, logos, assistant name, school year, and footer links are all editable from the admin page (**Branding** tab), so the same system can be used by any institution. The repository ships configured for the PUP Graduate School — Computer Engineering (GSCPE) program as its default content.
 
 > **Status: Working application prototype.**
 > The project has real Next.js routes, API route handlers, file-backed content, document retrieval, and an admin area. Supabase configuration, schema migration, and seed data are included, but the application data layer currently reads and writes local files; Supabase is not yet the active runtime database. Admin access uses a shared password and is not yet integrated with Supabase Auth.
@@ -22,7 +22,7 @@
 
 ## Overview
 
-GRADKnow is organized as a pnpm workspace monorepo. The user-facing application lives in `apps/web` and uses the Next.js App Router. The application has separate routes for its main views, server-side data access through a central repository module, and API route handlers for chat, document operations, summarization, and admin functions.
+The system is organized as a pnpm workspace monorepo. The user-facing application lives in `apps/web` and uses the Next.js App Router. The application has separate routes for its main views, server-side data access through a central repository module, and API route handlers for chat, document operations, summarization, and admin functions.
 
 The application currently includes:
 
@@ -35,7 +35,8 @@ The application currently includes:
 - Enrollment guide backed by editable JSON content
 - Policies and guidelines view
 - Program information view
-- Admin area for document and site-content management
+- Admin area for document, site-content, and branding management (system name, logos, assistant name, school year, footer links)
+- Student navigation is not shown inside the admin area; staff work from the admin tabs only
 - Logging of unanswered assistant questions
 
 The design references are retained in `docs/mock/`. The current React/Next.js application is the implementation; the mock HTML files are references rather than the running application.
@@ -101,7 +102,8 @@ gscpe-kms/
 │       │   ├── files/                # Downloadable GSCPE documents and forms
 │       │   └── logos/                # PUP and GSCPE seals
 │       ├── content/
-│       │   ├── data/                 # Site and enrollment JSON data
+│       │   ├── data/                 # Site (incl. branding/footer) and enrollment JSON data
+│       │   ├── uploads/              # Logos uploaded from the admin Branding tab (created on first upload)
 │       │   ├── knowledge/            # Markdown knowledge-base records
 │       │   └── logs/                 # Unanswered-question logs
 │       └── src/
@@ -161,7 +163,9 @@ The application also exposes API Route Handlers:
 | `/api/summarize` | Document summarization |
 | `/api/admin/login` | Admin password login |
 | `/api/admin/docs` | Admin document operations |
-| `/api/admin/content` | Admin site/enrollment content operations |
+| `/api/admin/content` | Admin site/enrollment/branding content operations |
+| `/api/admin/media` | Admin logo upload (PNG, JPG, WEBP, GIF, SVG; max 2 MB) |
+| `/api/media/[name]` | Serves uploaded logos from `content/uploads/` |
 | `/api/admin/stats` | Admin dashboard statistics |
 
 Admin access is currently protected by the configured shared `ADMIN_PASSWORD` and a signed cookie. This is prototype authentication; it is not a replacement for individual accounts, Supabase Auth, or production-grade role-based access control.

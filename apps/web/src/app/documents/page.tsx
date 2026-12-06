@@ -2,7 +2,7 @@ import Documents from "@/components/Documents";
 import { listPublicDocs } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Documents | GRADKnow" };
+export const metadata = { title: "Documents" };
 
 export default async function Page() {
   return (

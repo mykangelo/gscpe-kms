@@ -1,4 +1,66 @@
 {
+  "branding": {
+    "systemName": "IskoKnow",
+    "assistantName": "",
+    "tagline": "AI-Based GSCpE Knowledge Management System",
+    "organization": "Polytechnic University of the Philippines",
+    "unitName": "GSCpE",
+    "copyright": "© 2026 GSCpE, POLYTECHNIC UNIVERSITY OF THE PHILIPPINES GRADUATE SCHOOL",
+    "schoolYear": "SY 2026 – 2027",
+    "assistantLogo": "/logos/gscpe-seal.png",
+    "logos": [
+      {
+        "src": "/logos/gscpe-seal.png",
+        "alt": "Graduate School Computer Engineering seal"
+      },
+      {
+        "src": "/logos/pup-gs-seal.png",
+        "alt": "PUP Graduate School seal"
+      }
+    ],
+    "programsIntro": "Computer Engineering at the PUP Graduate School, Sta. Mesa, Manila.",
+    "askChips": [
+      "Admission requirements",
+      "MS CpE curriculum",
+      "PhD CpE",
+      "Tuition",
+      "Enrollment steps",
+      "Contact"
+    ],
+    "heroPrograms": [
+      {
+        "pre": "Doctor of Philosophy in",
+        "main": "Computer Engineering",
+        "short": "(PhD CpE)"
+      },
+      {
+        "pre": "Master of Science in",
+        "main": "Computer Engineering",
+        "short": "(MS CpE)"
+      }
+    ]
+  },
+  "footer": {
+    "servicesTitle": "ONLINE SERVICES",
+    "services": [
+      {
+        "label": "PUP GSEE iApply",
+        "url": "https://www.pup.edu.ph/iapply/GSEE"
+      },
+      {
+        "label": "PUP Graduate School",
+        "url": "https://www.pup.edu.ph/gs/"
+      },
+      {
+        "label": "Graduate School Fees Schedule",
+        "url": "https://www.pup.edu.ph/gs/Fees"
+      },
+      {
+        "label": "MSE Program Units",
+        "url": "https://www.pup.edu.ph/gs/mse"
+      }
+    ]
+  },
   "contacts": {
     "chair": "Dr. Arvin R. De La Casuat",
     "emails": [
