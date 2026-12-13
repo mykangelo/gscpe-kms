@@ -5,9 +5,9 @@
  *   pnpm eval --warmup      only download/load the local models, then exit
  *   pnpm eval --failures    also list every missed question
  */
-import { formatReport, runEval } from "../src/lib/rag/eval";
-import { warmModels } from "../src/lib/rag/models";
-import { getIndex } from "../src/lib/rag/index";
+import { formatReport, runEval } from "../../src/lib/rag/eval";
+import { warmModels } from "../../src/lib/rag/models";
+import { getIndex } from "../../src/lib/rag/index";
 
 const args = new Set(process.argv.slice(2));
 

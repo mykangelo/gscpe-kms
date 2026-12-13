@@ -4,11 +4,11 @@ const on = (v: string | undefined, d: boolean) => (v === undefined || v === "" ?
 
 export const cfg = {
   /** Server-side only. Never sent to the browser. */
-  aiKey: () => process.env.KMS_AI_KEY || process.env.ANTHROPIC_API_KEY || "",
+  aiKey: () => (process.env.KMS_AI_KEY || process.env.GRADKNOW_AI_KEY || process.env.ANTHROPIC_API_KEY || "").trim(),
   /** Primary answer-generation model (kept as Claude Sonnet 4.5). */
-  aiModel: () => process.env.KMS_AI_MODEL || "claude-sonnet-4-5",
+  aiModel: () => process.env.KMS_AI_MODEL || process.env.GRADKNOW_AI_MODEL || "claude-sonnet-4-5",
   /** Optional cheaper model for query rewriting only. Defaults to the primary model. */
-  rewriteModel: () => process.env.KMS_REWRITE_MODEL || process.env.KMS_AI_MODEL || "claude-sonnet-4-5",
+  rewriteModel: () => process.env.KMS_REWRITE_MODEL || process.env.KMS_AI_MODEL || process.env.GRADKNOW_AI_MODEL || "claude-sonnet-4-5",
 
   /** Multilingual embedding model (English / Filipino / Taglish), runs locally, free. */
   embedModel: () => process.env.KMS_EMBED_MODEL || "Xenova/multilingual-e5-small",

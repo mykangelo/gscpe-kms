@@ -3,12 +3,12 @@
  * Checks RRF/cosine maths, the semantic + rerank branches (with stand-in models), conversation memory,
  * citation validation and hallucination guards (with a stubbed Claude API).
  */
-import { cosine, rrf } from "../src/lib/rag/fusion";
-import { checkCitations, unsupportedFacts } from "../src/lib/rag/guard";
-import { sanitizeHistory, looksLikeFollowUp } from "../src/lib/rag/memory";
-import { testHooks } from "../src/lib/rag/models";
-import { answer, retrieve } from "../src/lib/rag/pipeline";
-import { getIndex } from "../src/lib/rag/index";
+import { cosine, rrf } from "../../src/lib/rag/fusion";
+import { checkCitations, unsupportedFacts } from "../../src/lib/rag/guard";
+import { sanitizeHistory, looksLikeFollowUp } from "../../src/lib/rag/memory";
+import { testHooks } from "../../src/lib/rag/models";
+import { answer, retrieve } from "../../src/lib/rag/pipeline";
+import { getIndex } from "../../src/lib/rag/index";
 
 let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean, extra = "") => { cond ? pass++ : fail++; console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : "  " + extra}`); };

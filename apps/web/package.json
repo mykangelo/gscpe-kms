@@ -8,8 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "eval": "tsx --conditions=react-server scripts/rag-eval.ts",
-    "selftest": "tsx --conditions=react-server scripts/rag-selftest.ts"
+    "eval": "tsx --conditions=react-server content/scripts/rag-eval.ts",
+    "selftest": "tsx --conditions=react-server content/scripts/rag-selftest.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
