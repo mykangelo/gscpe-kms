@@ -6,7 +6,7 @@ import type { Branding, Doc, Enrollment, FooterLink, PublicDoc, Site } from "./t
 
 /**
  * Data layer. Today it reads/writes flat files under apps/web/content (same
- * records GRADKnow used). Every function here maps 1:1 to a table in
+ * records the original prototype used). Every function here maps 1:1 to a table in
  * supabase/migrations, so swapping to Supabase only touches this file.
  */
 const ROOT = path.join(process.cwd(), "content");
@@ -79,7 +79,7 @@ export async function deleteDoc(id: string) {
 }
 
 export const DEFAULT_BRANDING: Branding = {
-  systemName: "GRADKnow",
+  systemName: "KnowHub", // fallback only; the real name is set in the admin page (branding.systemName)
   assistantName: "",
   tagline: "AI-Based GSCpE Knowledge Management System",
   organization: "Polytechnic University of the Philippines",

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-auth";
-import { getIndex } from "@/lib/retrieval";
+import { getIndex, aiEnabled } from "@/lib/retrieval";
+import { status } from "@/lib/rag/models";
 import { readQuestions } from "@/lib/repo";
 
 export async function GET() {
@@ -8,7 +9,8 @@ export async function GET() {
   const ix = await getIndex();
   return NextResponse.json({
     documents: ix.docs.length, chunks: ix.chunks.length,
-    ai: !!(process.env.GRADKNOW_AI_KEY || process.env.ANTHROPIC_API_KEY),
+    ai: aiEnabled(),
+    engine: { embeddings: status.embed.state, reranker: status.rerank.state },
     questions: await readQuestions(),
   });
 }

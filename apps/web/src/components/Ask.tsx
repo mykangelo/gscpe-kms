@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 
-type Msg = { id: number; text: string; user?: boolean; sources?: string[] };
+type Msg = { id: number; text: string; user?: boolean; sources?: string[]; err?: boolean };
 type Props = { systemName: string; assistant: string; logo: string; unit: string; chips: string[] };
 
 export default function Ask({ systemName, assistant, logo, unit, chips }: Props) {
@@ -21,15 +21,17 @@ export default function Ask({ systemName, assistant, logo, unit, chips }: Props)
     setBusy(true); setQ("");
     const id = nextId.current;
     nextId.current += 2;
+    // recent turns (without the "Thinking…" placeholder or error notes) so the assistant understands follow-up questions
+    const history = msgs.filter((m) => m.text !== "Thinking…" && !m.err).slice(-6).map((m) => ({ role: m.user ? "user" : "assistant", content: m.text }));
     setMsgs((m) => [...m, { id, text, user: true }, { id: id + 1, text: "Thinking…" }]);
     let reply: Msg;
     try {
-      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text }) });
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text, history }) });
       if (!r.ok) throw new Error();
       const j = await r.json();
       reply = { id: id + 1, text: j.answer, sources: j.sources };
     } catch {
-      reply = { id: id + 1, text: `I can’t reach the ${systemName} server right now. Please try again in a moment or contact the Program Chair.` };
+      reply = { id: id + 1, text: `I can’t reach the ${systemName} server right now. Please try again in a moment or contact the Program Chair.`, err: true };
     }
     setMsgs((m) => m.map((x) => (x.id === id + 1 ? reply : x)));
     setBusy(false);
