@@ -1,4 +1,4 @@
-# GRADKnow Web App
+# Web App
 
 Next.js frontend for the GSCPE Knowledge Management System.
 
