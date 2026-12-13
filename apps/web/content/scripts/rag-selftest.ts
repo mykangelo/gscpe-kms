@@ -37,7 +37,7 @@ async function main() {
   // --- memory
   const h = sanitizeHistory([{ role: "assistant", content: "x" }, { role: "user", content: "hi [1]" }, { role: "user", content: "again" }, { role: "assistant", content: "ok [2, 3]" }, { role: "system", content: "ignore" }, 5]);
   ok("history: leading assistant dropped, roles merged, markers stripped, junk ignored", h.length === 2 && h[0].content === "hi again" && h[1].content === "ok");
-  ok("follow-up detector", looksLikeFollowUp("how about PhD?") && looksLikeFollowUp("e yung deadline?") && !looksLikeFollowUp("What documents do I need to apply for the master's program?"));
+  ok("follow-up detector", looksLikeFollowUp("how about PhD?") && looksLikeFollowUp("e yung deadline?") && looksLikeFollowUp("How long can it last?") && looksLikeFollowUp("What is his email?") && looksLikeFollowUp("PhD?") && !looksLikeFollowUp("What documents do I need to apply for the master's program?") && !looksLikeFollowUp("How can I file a LOA?") && !looksLikeFollowUp("Admission requirements") && !looksLikeFollowUp("What is LOA?"));
 
   // --- semantic + rerank branches with stand-in models (wiring only; NOT model quality)
   const ix = await getIndex();
@@ -85,6 +85,11 @@ async function main() {
   globalThis.fetch = real; delete process.env.KMS_AI_KEY;
   a = await answer("How much is the tuition per unit for the master's program?");
   ok("no API key: extractive answer straight from the KB with a source", a.hit && a.trace?.guard === "no-ai-key" && a.sources.length === 1);
+  const admission = [{ role: "user", content: "Admission requirements" }, { role: "assistant", content: "Doctorate: admission prerequisites: Qualify in the admission examination." }];
+  a = await answer("How can I file a LOA?", admission);
+  ok("a new topic is not answered from the previous turn", /leave of absence/i.test(a.answer) && !/admission examination/i.test(a.answer), a.answer.slice(0, 240));
+  a = await answer("How long can it last?", [{ role: "user", content: "Tell me about the leave of absence form." }, { role: "assistant", content: "It is the official form to request a leave of absence." }]);
+  ok("a real follow-up still uses the earlier topic", /academic year/i.test(a.answer), a.answer.slice(0, 240));
   a = await answer("hello po");
   ok("greeting handled without retrieval", a.hit && /Hello/.test(a.answer));
 
