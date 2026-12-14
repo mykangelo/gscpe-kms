@@ -1,5 +1,5 @@
 import "server-only"
-import { assistantLabel, getSite, readable } from "../repo"
+import { assistantLabel, getSite, listPublicDocs, readable } from "../repo"
 import type { Chunk } from "./chunker"
 import { cfg } from "./config"
 import { cosine, rrf } from "./fusion"
@@ -14,6 +14,7 @@ import { isGreeting, isThanks, queryTerms, tok } from "./text"
 const ALIASES: [RegExp, string][] = [
   [/\bloa\b/i, "leave of absence"],
   [/\bcomprehensive exam\b/i, "comprehensive examination"],
+  [/\bentrance examination\b/i, "entrance exam"],
 ]
 const expand = (s: string) => ALIASES.reduce((t, [re, to]) => (re.test(t) ? `${t} ${to}` : t), s)
 
@@ -129,30 +130,146 @@ const GENERIC = new Set(
   ["requirements", "requirement", "required", "documents", "document", "information", "info", "details"].flatMap((w) => tok(w)),
 )
 
+/** Question shapes that ask for one fact (an amount, a date, a place, a contact). These get line-level answers. */
+const POINT = /\b(how much|how many|how long|when|where|what time|magkano|kailan|saan|fee|fees|cost|price|deadline|schedule|venue|address|e-?mail|phone|contact|tuition)\b/i
+/** Words that say what kind of fact is wanted. A line must contain one of them to count as an answer. */
+const ASKED = new Set(
+  ["fee", "fees", "cost", "price", "deadline", "schedule", "venue", "address", "email", "phone", "contact", "tuition"].flatMap((w) => tok(w)),
+)
+const HOW_MUCH = /\b(how much|how many|magkano)\b/i
+const NUMBERED = /^\d+[.)]\s+/
+/** Words that only shape a question and never name its topic. */
+const FILLER = new Set(["much", "many", "long", "often", "soon", "more", "less"].flatMap((w) => tok(w)))
+/** A one-word question that matches only inside a paragraph longer than this is treated as not found. */
+const MAX_LINE = 260
+
+/** A line that opens a new labeled passage, such as "Mission Research and development..." or "Objectives To fulfill...". */
+const NEW_LABEL = /^[A-Z][a-z]+\s+[A-Z]/
+/** Page numbers and spaced-out running headers that PDF extraction leaves between lines. */
+const PAGE_NOISE = /^(\d+|[A-Z](\s[A-Z])+)$/
+
+/**
+ * For a one-word topic such as "vision", find the passage that starts with that label ("Vision The University envisions...")
+ * and return it up to the next label. A label at the start of a line wins over one in the middle of a line.
+ */
+function labeledSegment(lines: string[], word: string): string | null {
+  const cap = word[0].toUpperCase() + word.slice(1).toLowerCase()
+  for (const re of [new RegExp(`^${cap}\\s+(?=[A-Z0-9])`), new RegExp(`\\b${cap}\\s+(?=[A-Z0-9])`)]) {
+    for (let i = 0; i < lines.length; i++) {
+      const m = re.exec(lines[i])
+      if (!m) continue
+      const first = lines[i].slice(m.index + m[0].length).trim()
+      if (first.length < 40) continue
+      const out = [`${cap}: ${first}`]
+      for (let j = i + 1; j < lines.length && out.length < 8; j++) {
+        const l = lines[j]
+        if (PAGE_NOISE.test(l)) continue
+        if (NEW_LABEL.test(l) || l.endsWith(":")) break
+        out.push(l)
+      }
+      return out.join("\n").slice(0, 1400)
+    }
+  }
+  return null
+}
+
+/** Codes in a question such as A30, 03A or 10T. Dashes are ignored, and ordinals (2nd) and sizes (2x2) are not codes. */
+function codeTokens(s: string): string[] {
+  return (s.toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [])
+    .map((t) => t.replace(/-/g, ""))
+    .filter((t) => /\d/.test(t) && /[a-z]/.test(t) && !/^\d+(st|nd|rd|th)$/.test(t) && !/^\d+x\d+$/.test(t))
+}
+
+/** The first code in the question that none of the retrieved documents contain, or null when all are found. */
+function missingCode(q: string, ix: { chunks: Chunk[] }, hits: Hit[]): string | null {
+  const codes = codeTokens(q)
+  if (!codes.length) return null
+  const docs = new Set(hits.map((h) => h.chunk.doc))
+  const text = ix.chunks
+    .filter((c) => docs.has(c.doc))
+    .map((c) => c.text)
+    .join("\n")
+    .toLowerCase()
+    .replace(/([a-z0-9])-(?=[a-z0-9])/g, "$1")
+  const has = (c: string) => new RegExp(`(^|[^a-z0-9])${c}([^a-z0-9]|$)`).test(text)
+  return codes.find((c) => !has(c)) ?? null
+}
+
 type Section = { head: string, lines: string[], n: number, sc: number, ok: boolean }
 
-/** No-AI / safety fallback: build a short answer from the best matching sections of the best document. Cannot invent anything. */
-async function extractive(q: string, hits: Hit[]) {
+/** No-AI / safety fallback: quote the best matching lines or sections of the best document. Returns null when nothing fits. */
+async function extractive(q: string, hits: Hit[]): Promise<string | null> {
   const ix = await getIndex()
   const qs = new Map(queryTerms(q).map((x) => [x.t, x.w]))
   const top = hits[0]
   const isHeading = (l: string) => l.endsWith(":")
+  const wrap = (body: string) => `Here is what the ${top.chunk.title} says about this:\n\n${body}\n\nFor anything not covered here, please contact the Program Chair (${ix.email}).`
 
-  // Every line of the best document, in order, without repeats from overlapping chunks
+  // Every line of the best document, in order, with the heading it sits under. Overlapping chunks add no repeats.
   const seen = new Set<string>()
-  const all: string[] = []
+  const all: { l: string, head: string, n: number }[] = []
+  let cur = ""
   for (const c of ix.chunks) {
     if (c.doc !== top.chunk.doc) continue
     for (const l of tidy(c.body).split("\n").map((x) => x.trim()).filter(Boolean)) {
       if (seen.has(l)) continue
       seen.add(l)
-      all.push(l)
+      if (isHeading(l)) cur = l
+      all.push({ l, head: cur, n: all.length })
+    }
+  }
+  const lines = all.map((x) => x.l)
+
+  // ---- Point questions: answer with the best matching line only ----
+  const pointTerms = [...qs.keys()].filter((t) => !GENERIC.has(t) && !FILLER.has(t))
+  if (POINT.test(q) && pointTerms.length) {
+    const weight = (t: string) => ix.bm25.idf(t) * qs.get(t)!
+    const total = pointTerms.reduce((a, t) => a + weight(t), 0)
+    // What kind of fact is wanted. A line has to contain it, or it is only background.
+    const asked = pointTerms.filter((t) => ASKED.has(t))
+    const needsNumber = !asked.length && HOW_MUCH.test(q)
+    const scored = all
+      .filter((x) => !isHeading(x.l))
+      .map((x) => {
+        const lt = new Set(tok(x.l))
+        const ht = new Set(tok(x.head))
+        let sc = 0
+        for (const t of pointTerms) {
+          if (lt.has(t)) sc += weight(t)
+          else if (ht.has(t)) sc += weight(t) * 0.5
+        }
+        const hasAsked = !asked.length || asked.some((t) => lt.has(t) || (NUMBERED.test(x.l) && ht.has(t)))
+        const hasNumber = !needsNumber || /\d/.test(x.l)
+        const gated = hasAsked && hasNumber ? sc : 0
+        // A line shaped like "Entrance exam fee: PhP 500.00" is the answer itself, while a sentence that mentions the fee is only context
+        const lead = x.l.includes(":") ? x.l.replace(NUMBERED, "").split(":")[0] : ""
+        const leadToks = new Set(tok(lead))
+        const leadCov = lead && lead.length <= 60 && total ? pointTerms.reduce((a, t) => a + (leadToks.has(t) ? weight(t) : 0), 0) / total : 0
+        const labeled = gated > 0 && leadCov >= 0.6
+        return { ...x, sc: gated, cov: total ? gated / total : 0, labeled, rank: gated * (labeled ? 1.5 : 1) }
+      })
+      .filter((x) => x.sc > 0)
+      .sort((a, b) => b.rank - a.rank)
+    const best = scored[0]
+    if (best && best.cov >= 0.4) {
+      const cut = scored.some((x) => x.labeled) ? 0.9 : 0.7
+      const keep = scored.filter((x) => x.rank >= best.rank * cut && x.cov >= 0.4).slice(0, 3).sort((a, b) => a.n - b.n)
+      // Only the value itself, without the list number, the heading or the intro
+      return keep.map((x) => x.l.replace(NUMBERED, "")).join("\n")
     }
   }
 
+  // ---- One-word topics such as "vision" or "mission": return the passage that starts with that label ----
+  if (pointTerms.length === 1) {
+    const word = (q.match(/[A-Za-z]+/g) || []).find((w) => tok(w)[0] === pointTerms[0])
+    const seg = word ? labeledSegment(lines, word) : null
+    if (seg) return seg
+  }
+
+  // ---- Other questions: answer with whole sections ----
   // Split into sections. A heading owns the lines under it, and text with no heading is cut into groups of 10
   const raw: { head: string, lines: string[] }[] = []
-  for (const l of all) {
+  for (const l of lines) {
     if (isHeading(l)) {
       raw.push({ head: l, lines: [] })
     } else {
@@ -214,6 +331,14 @@ async function extractive(q: string, hits: Hit[]) {
     if (s.sc >= best.sc * 0.6) chosen.set(s.n, s)
   }
 
+  // A one-word question that appears only inside a long paragraph is a passing mention, not an answer
+  if (specific.length === 1) {
+    const t = specific[0]
+    const inHead = tok(best.head).includes(t)
+    const mentions = best.lines.filter((l) => tok(l).includes(t))
+    if (!inHead && mentions.length && mentions.every((l) => l.length > MAX_LINE)) return null
+  }
+
   // A question that names no program covers all of them, so add sections with the same heading pattern
   if (!PROGRAM_WORD.test(q) && best.head) {
     const key = headingKey(best.head)
@@ -229,7 +354,7 @@ async function extractive(q: string, hits: Hit[]) {
     .sort((a, b) => a.n - b.n)
     .map((s) => [s.head, ...s.lines].filter(Boolean).join("\n"))
     .join("\n\n")
-  return `Here is what the ${top.chunk.title} says about this:\n\n${body}\n\nFor anything not covered here, please contact the Program Chair (${ix.email}).`
+  return wrap(body)
 }
 
 const label = (c: Chunk) => c.title + (c.section && c.section.length <= 60 ? ` › ${c.section}` : "")
@@ -238,9 +363,29 @@ const NO_ANSWER = "NO_ANSWER"
 const noData = (topics: string[]) => `I couldn’t find that in the knowledge base. Try asking about:\n${topics.map((t) => "• " + t).join("\n")}`
 const hello = (name: string, org: string) => `Hello! 👋 I’m ${name}${org ? `, the assistant of ${org}` : ""}. How can I help you today?`
 
+export type DocFile = { title: string, url: string }
+
+/** Downloadable files for the documents behind an answer. Documents without an uploaded file are skipped. */
+async function filesFor(docIds: string[]): Promise<DocFile[]> {
+  if (!docIds.length) return []
+  try {
+    const docs = await listPublicDocs()
+    const out: DocFile[] = []
+    for (const id of [...new Set(docIds)]) {
+      const d = docs.find((x) => x.id === id)
+      if (d?.file) out.push({ title: d.title, url: d.file })
+    }
+    return out.slice(0, 3)
+  } catch (e) {
+    console.error("file lookup failed:", e)
+    return []
+  }
+}
+
 export type Answer = {
   answer: string
   sources: string[]
+  files?: DocFile[]
   hit: boolean
   trace?: { query: string, reason: string, used: Retrieval["used"], guard: string }
 }
@@ -261,8 +406,16 @@ export async function answer(q: string, rawHistory: unknown = []): Promise<Answe
   const trace = (guard: string) => ({ query, reason: r.reason, used: r.used, guard })
   if (!r.hits.length || !r.confident) return { answer: noData(ix.topics), sources: [], hit: false, trace: trace("abstain") }
 
+  // A form or section code that no retrieved document contains (for example "GSR Form No. A30") has no answer here
+  const unknown = missingCode(query, ix, r.hits)
+  if (unknown) return { answer: noData(ix.topics), sources: [], hit: false, trace: trace("unknown-code:" + unknown) }
+
   const srcOf = (idx: number[]) => [...new Set(idx.map((n) => `[${n}] ${label(r.hits[n - 1].chunk)}`))]
-  const fallback = async (why: string): Promise<Answer> => ({ answer: await extractive(query, r.hits), sources: srcOf([1]), hit: true, trace: trace(why) })
+  const fallback = async (why: string): Promise<Answer> => {
+    const text = await extractive(query, r.hits)
+    if (text === null) return { answer: noData(ix.topics), sources: [], hit: false, trace: trace(why + "+no-line-match") }
+    return { answer: text, sources: srcOf([1]), files: await filesFor([r.hits[0].chunk.doc]), hit: true, trace: trace(why) }
+  }
   if (!cfg.aiKey()) return fallback("no-ai-key")
 
   try {
@@ -306,7 +459,8 @@ export async function answer(q: string, rawHistory: unknown = []): Promise<Answe
         lastWhy = "llm-verify-failed"
         continue
       }
-      return { answer: text, sources: srcOf(cited), hit: true, trace: trace("pass") }
+      const files = await filesFor(cited.map((n) => r.hits[n - 1].chunk.doc))
+      return { answer: text, sources: srcOf(cited), files, hit: true, trace: trace("pass") }
     }
     return fallback(lastWhy || "guard")
   } catch (e) {

@@ -13,6 +13,8 @@ export async function POST(req: Request) {
   return NextResponse.json({
     answer: r.answer,
     sources: r.sources,
+    files: r.files ?? [],
+    // Debug info, only sent outside production
     trace: process.env.NODE_ENV !== "production" ? r.trace : undefined,
   })
 }
